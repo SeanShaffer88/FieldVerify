@@ -68,11 +68,17 @@ A checklist is a JSON file: either a top-level list of checks, or an object with
 
 `run` prints live progress — `[3/12] PASS name (0.4s) — 25%` — runs checks sequentially, and exits `1` if any check fails (`2` for usage / checklist errors). The `--out` directory contains:
 
-- `results.json` — machine-readable results: counts, per-check status / detail / duration / captured output, and machine info (platform, Python version, hostname, UTC timestamp).
+- `results.json` — machine-readable results: counts, per-check status / detail / duration / captured output, and machine info (platform, Python version, UTC timestamp, and hostname only if --include-hostname is set).
 - `report.md` — human-readable summary table (PASS / FAIL / SKIPPED-MANUAL counts) plus per-check detail.
 - `logs/` — full, untruncated stdout/stderr per command check. In `results.json` and `report.md`, captured output is truncated to 8000 characters.
 
 With `--zip`, the out directory is also archived as `<out>.zip` beside it — one file to send back as evidence.
+
+For local AI, use inspect CHECKLIST to list check IDs, titles and kinds as JSON
+without running any check. Run a reviewed checklist with run CHECKLIST --json
+to get the same JSON as results.json on standard output and progress on standard
+error. This mode does not prompt and cannot be combined with --interactive.
+Check results can contain sensitive local information; review before sharing.
 
 ## Examples
 
@@ -87,7 +93,7 @@ Three real checklists are in `examples/` — all use obvious template paths (`C:
 - **FieldVerify runs whatever the checklist says.** Command checks execute arbitrary programs with your privileges. Review every checklist — especially one someone sent you — before running it, exactly as you would a script.
 - Sample Windows paths are templates, not real locations; the examples will fail (by design) until you point them at real files.
 - Manual checks depend on the operator's answer; a bundle proves a check was answered, not that the underlying observation was correct.
-- Output truncation (8000 characters) applies to the report files only; full command output is preserved in `logs/`.
+- Environment-variable checks never include variable values in results. Output truncation (8000 characters) applies to the report files only; full command output is preserved in `logs/`.
 - FieldVerify does not elevate, install anything, or change system state itself — any change comes from the commands in your checklist.
 
 ## Development
