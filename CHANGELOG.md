@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-11-28
+
 - Local tools can now preview a checklist without running it or read the results without picking through progress messages.
 
 - Reports no longer include the computer name unless requested, and never include the values used for environment checks.
