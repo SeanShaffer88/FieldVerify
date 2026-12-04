@@ -43,16 +43,18 @@ def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def machine_info() -> dict:
-    return {
+def machine_info(include_hostname: bool = False) -> dict:
+    info = {
         "platform": platform.platform(),
         "system": platform.system(),
         "release": platform.release(),
         "machine": platform.machine(),
         "python_version": platform.python_version(),
-        "hostname": socket.gethostname(),
         "timestamp": _utcnow(),
     }
+    if include_hostname:
+        info["hostname"] = socket.gethostname()
+    return info
 
 
 def _expect_exit_ok(actual: int, expect) -> bool:
@@ -117,10 +119,10 @@ def run_check(check: dict, interactive: bool = False, log_dir: Path | None = Non
             if val is None:
                 result["detail"] = f"environment variable not set: {name}"
             elif check.get("equals") is not None and val != str(check["equals"]):
-                result["detail"] = f"{name}={val!r}, expected {check['equals']!r}"
+                result["detail"] = f"{name} does not match the expected value"
             else:
                 result["status"] = "PASS"
-                result["detail"] = f"{name} is set" + (f" = {val!r}" if check.get("equals") is not None else "")
+                result["detail"] = f"{name} is set" + (" and matches the expected value" if check.get("equals") is not None else "")
         elif kind == "manual":
             prompt = str(check.get("prompt", check.get("title", "Manual check")))
             if not interactive:
@@ -154,6 +156,9 @@ def load_checklist(path: Path) -> list[dict]:
     checks = data.get("checks") if isinstance(data, dict) else data
     if not isinstance(checks, list):
         raise ValueError("checklist must be a JSON list, or an object with a 'checks' list")
+    for index, check in enumerate(checks, 1):
+        if not isinstance(check, dict):
+            raise ValueError(f"check {index} must be an object")
     return checks
 
 
@@ -162,7 +167,7 @@ def render_report(payload: dict) -> str:
     lines = [
         "# FieldVerify Report", "",
         f"- Timestamp: {info['timestamp']}",
-        f"- Hostname: {info['hostname']}",
+        *([f"- Hostname: {info['hostname']}"] if "hostname" in info else []),
         f"- Platform: {info['platform']}",
         f"- Python: {info['python_version']}",
         f"- Checklist: {payload.get('checklist', '')}", "",
@@ -194,7 +199,8 @@ def render_report(payload: dict) -> str:
 
 
 def run_checklist(checklist_path: Path, out_dir: Path, interactive: bool = False,
-                  make_zip: bool = False) -> tuple[dict, int]:
+                  make_zip: bool = False, include_hostname: bool = False, *, progress=None) -> tuple[dict, int]:
+    progress = sys.stdout if progress is None else progress
     checks = load_checklist(checklist_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     log_dir = out_dir / "logs"
@@ -204,13 +210,13 @@ def run_checklist(checklist_path: Path, out_dir: Path, interactive: bool = False
         r = run_check(check, interactive=interactive, log_dir=log_dir)
         results.append(r)
         pct = round(i * 100 / total) if total else 100
-        print(f"[{i}/{total}] {r['status']} {r['title']} ({r['duration_sec']}s) — {pct}%", flush=True)
+        print(f"[{i}/{total}] {r['status']} {r['title']} ({r['duration_sec']}s) — {pct}%", file=progress, flush=True)
     counts = {"PASS": sum(1 for r in results if r["status"] == "PASS"),
               "FAIL": sum(1 for r in results if r["status"] == "FAIL"),
               "SKIPPED-MANUAL": sum(1 for r in results if r["status"] == "SKIPPED-MANUAL"),
               "total": total}
     payload = {"tool": "fieldverify", "version": __version__, "checklist": str(checklist_path),
-               "machine": machine_info(), "counts": counts, "results": results}
+               "machine": machine_info(include_hostname=include_hostname), "counts": counts, "results": results}
     (out_dir / "results.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     (out_dir / "report.md").write_text(render_report(payload), encoding="utf-8")
     if make_zip:
@@ -224,7 +230,7 @@ def run_checklist(checklist_path: Path, out_dir: Path, interactive: bool = False
         (out_dir / "results.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     print(f"\nDone: {counts['PASS']} PASS, {counts['FAIL']} FAIL, "
           f"{counts['SKIPPED-MANUAL']} SKIPPED-MANUAL of {total}. "
-          f"Report: {out_dir / 'report.md'}")
+          f"Report: {out_dir / 'report.md'}", file=progress)
     return payload, (1 if counts["FAIL"] else 0)
 
 
@@ -235,8 +241,13 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="Run a checklist")
     r.add_argument("checklist")
     r.add_argument("--out", default="fieldverify-out")
-    r.add_argument("--interactive", action="store_true", help="Ask y/n/skip for manual checks")
+    modes = r.add_mutually_exclusive_group()
+    modes.add_argument("--interactive", action="store_true", help="Ask y/n/skip for manual checks")
+    modes.add_argument("--json", action="store_true", help="Send results JSON to stdout and progress to stderr")
+    v = sub.add_parser("inspect", help="Read checklist outlines without performing any check")
+    v.add_argument("checklist")
     r.add_argument("--zip", action="store_true", help="Also write a .zip bundle beside --out")
+    r.add_argument("--include-hostname", action="store_true", help="Include this computer’s hostname in the local report")
     i = sub.add_parser("init", help="Write a starter checklist")
     i.add_argument("--out", default="fieldverify.json")
     args = ap.parse_args(argv)
@@ -249,8 +260,19 @@ def main(argv=None) -> int:
               f"python fieldverify.py run {out}")
         return 0
     try:
-        _, code = run_checklist(Path(args.checklist), Path(args.out),
-                                interactive=args.interactive, make_zip=args.zip)
+        if args.cmd == "inspect":
+            checks = load_checklist(Path(args.checklist))
+            print(json.dumps({
+                "version": 1, "checklist": args.checklist,
+                "checks": [{key: check[key] for key in ("id", "title", "kind") if key in check}
+                           for check in checks],
+            }))
+            return 0
+        payload, code = run_checklist(Path(args.checklist), Path(args.out),
+                                interactive=args.interactive, make_zip=args.zip, include_hostname=args.include_hostname,
+                                      progress=sys.stderr if args.json else None)
+        if args.json:
+            print(json.dumps(payload))
         return code
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr); return 2

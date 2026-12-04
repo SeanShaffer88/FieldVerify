@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Local tools can now preview a checklist without running it or read the results without picking through progress messages.
+
+- Reports no longer include the computer name unless requested, and never include the values used for environment checks.
+
 ## 0.1.0 — 2026-10-24
 
 - Initial release: `fieldverify.py` CLI (`run` + `init`), stdlib only, Python 3.10+.
