@@ -1,3 +1,18 @@
+# FieldVerify
+
+Run a local test checklist and collect the results and logs in one folder.
+
+**On this page:** [Start here](#start-here) · [Guide](#help-and-reference)
+
+## Start here
+
+Open the guide below for setup and usage.
+
+## Help and reference
+
+<details>
+<summary>Usage and troubleshooting</summary>
+
 ## TL;DR
 
 FieldVerify is a standalone, zero-dependency Python runner for verification that can only happen on a real machine. You describe checks in one JSON checklist — commands, files, environment variables, and manual prompts — run it in one sitting, and get back a bundle (`results.json` + `report.md` + logs, optionally zipped) that records exactly what passed, failed, or was skipped, and on what machine.
@@ -96,6 +111,11 @@ Three real checklists are in `examples/` — all use obvious template paths (`C:
 - Environment-variable checks never include variable values in results. Output truncation (8000 characters) applies to the report files only; full command output is preserved in `logs/`.
 - FieldVerify does not elevate, install anything, or change system state itself — any change comes from the commands in your checklist.
 
+</details>
+
+<details>
+<summary>Build, tests and automation</summary>
+
 ## Development
 
 ```bash
@@ -103,3 +123,5 @@ python -m unittest discover -s tests -v
 ```
 
 MIT — see `LICENSE`.
+
+</details>
